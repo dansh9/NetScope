@@ -1,5 +1,5 @@
 def iter_pcap(stream):
-    global_header = stream.read(24)
+    global_header = stream.read(24)# רead the global header of the PCAP file
 
     if len(global_header) != 24:
         raise ValueError("Invalid PCAP header")
@@ -28,7 +28,7 @@ def iter_pcap(stream):
 
     snaplen = int.from_bytes(
         global_header[16:20], byte_order
-    )
+    ) # snaplen is the maximum number of bytes captured from each packet
 
     # Link type is stored in the lower 16 bits
     linktype = int.from_bytes(
