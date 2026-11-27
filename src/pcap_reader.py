@@ -5,15 +5,15 @@ from src.pcap_stream import iter_pcap
 from src.packet_parser import parse_packet
 from src.connection_inspector import make_snapshot
 
-MODE = "live"  # "live" or "file"
-INTERFACE = "7"  # Loopback
+
 PCAP_PATH = "experiments/capture.pcap"
 DUMPCAP_PATH = r"C:\Program Files\Wireshark\dumpcap.exe"
+MODE = "live" # 
+INTERFACE = "7" # loopback interface on Windows
 
-PACKET_LIMIT = 6
+PACKET_LIMIT = 1000
 CAPTURE_SECONDS = 30
-CAPTURE_FILTER = "icmp"
-
+CAPTURE_FILTER = "" 
 
 def add_flow(flows, packet): # understand the flow of packets based on source and destination IPs, ports, and protocol
     if packet["source_port"] is None:
