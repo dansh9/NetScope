@@ -1,9 +1,8 @@
 import socket
 import subprocess
-
-from src.pcap_stream import iter_pcap
-from src.packet_parser import parse_packet
-from src.connection_inspector import make_snapshot
+from pcap_stream import iter_pcap
+from packet_parser import parse_packet
+from connection_inspector import make_snapshot
 
 
 PCAP_PATH = "experiments/capture.pcap"
@@ -13,11 +12,12 @@ INTERFACE = "7" # loopback interface on Windows
 
 PACKET_LIMIT = 1000
 CAPTURE_SECONDS = 30
-CAPTURE_FILTER = "" 
+CAPTURE_FILTER = ""
+
 
 def add_flow(flows, packet): # understand the flow of packets based on source and destination IPs, ports, and protocol
     if packet["source_port"] is None:
-        return
+        return None
 
     key = (
         packet["source_ip"],
@@ -39,8 +39,10 @@ def add_flow(flows, packet): # understand the flow of packets based on source an
     flows[key]["packets"] += 1
     flows[key]["bytes"] += packet["total_length"]
 
+    return key # Return the key of the updated flow
 
-def read_stream(stream, collect_flows): # used to read packets from a PCAP stream and optionally collect flow statistics
+
+def read_stream(stream, collect_flows, live_updates=False): # used to read packets from a PCAP stream and optionally collect flow statistics
     flows = {}
     packet_count = 0
 
@@ -54,7 +56,12 @@ def read_stream(stream, collect_flows): # used to read packets from a PCAP strea
         print("Packet:", packet_count, parsed, flush=True)
 
         if collect_flows:
-            add_flow(flows, parsed)
+            key = add_flow(flows, parsed)
+
+            # Display updated flow statistics during live capture
+            if live_updates and key is not None:
+                print("Flow:", key)
+                print("Statistics:", flows[key], flush=True)
 
     print("Total packets:", packet_count)
     return flows
@@ -90,7 +97,7 @@ def show_summary(flows):
             metadata = snapshot.get(connection_key)
 
             # Current ownership is only a possible match for old traffic
-            if metadata and metadata["pid"] not in (None, 0):
+            if metadata and metadata["pid"] not in (None, 0): 
                 print("Possible current process:", metadata["process_name"])
                 print("PID:", metadata["pid"])
                 found = True
@@ -107,15 +114,15 @@ def capture_live():
         "-w", "-", # Write output to stdout
         "-c", str(PACKET_LIMIT), # Limit the number of packets to capture
         "-a", f"duration:{CAPTURE_SECONDS}" # Limit the capture duration in seconds
-    ] 
+    ]
 
     if CAPTURE_FILTER:
-        command += ["-f", CAPTURE_FILTER] # Add a capture filter if specified 
+        command += ["-f", CAPTURE_FILTER] # Add a capture filter if specified
 
     # Read PCAP bytes from the Dumpcap process
     with subprocess.Popen(command, stdout=subprocess.PIPE) as process: #  generate a subprocess to run Dumpcap and capture its output
         try:
-            read_stream(process.stdout, collect_flows=False)# Read packets from the Dumpcap output stream and process them
+            flows = read_stream(process.stdout, collect_flows=True, live_updates=True) # Read packets from the Dumpcap output stream and process them
 
             if process.wait() != 0: # Wait for the Dumpcap process to finish and check its exit code
                 raise RuntimeError("Dumpcap failed")
@@ -125,6 +132,8 @@ def capture_live():
             if process.poll() is None: # Check if the Dumpcap process is still running
                 process.terminate()
                 process.wait()
+
+    show_summary(flows) # Display the final flow summary after capture ends
 
 
 def main():
