@@ -1,8 +1,11 @@
 
+import threading
+
 import psutil
 import socket
 import time
 import json
+
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -108,6 +111,25 @@ def save_event(event_type, metadata,details=None ):
 
     return event
 
+def record_snapshots(
+    stop_event: threading.Event,
+    history: list,
+    errors: list,
+    interval=1.0
+):
+    while not stop_event.is_set(): # snapshots will be taken until the stop_event is set
+
+        try:
+            timestamp = time.time()
+            snapshot = make_snapshot()
+
+            history.append((timestamp, snapshot))
+
+        except Exception as error:
+            errors.append(str(error))
+            return
+
+        stop_event.wait(interval)     
 def make_snapshot():
     snapshot = {}
 
