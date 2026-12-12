@@ -1,8 +1,10 @@
 import socket
 import subprocess
+import threading
 from pcap_stream import iter_pcap
 from packet_parser import parse_packet
 from connection_inspector import make_snapshot
+from connection_inspector import record_snapshots
 
 
 PCAP_PATH = "experiments/capture.pcap"
@@ -12,7 +14,7 @@ INTERFACE = "7" # loopback interface on Windows
 
 PACKET_LIMIT = 1000
 CAPTURE_SECONDS = 30
-CAPTURE_FILTER = ""
+CAPTURE_FILTER = "" # בy default, capture all packets without any filter
 
 
 def add_flow(flows, packet): # understand the flow of packets based on source and destination IPs, ports, and protocol
@@ -97,9 +99,11 @@ def show_summary(flows):
             metadata = snapshot.get(connection_key)
 
             # Current ownership is only a possible match for old traffic
-            if metadata and metadata["pid"] not in (None, 0): 
+            if metadata and metadata["pid"] not in (None, 0):
                 print("Possible current process:", metadata["process_name"])
                 print("PID:", metadata["pid"])
+                print("Status:", metadata["status"])
+
                 found = True
 
         if not found:
@@ -119,19 +123,48 @@ def capture_live():
     if CAPTURE_FILTER:
         command += ["-f", CAPTURE_FILTER] # Add a capture filter if specified
 
-    # Read PCAP bytes from the Dumpcap process
-    with subprocess.Popen(command, stdout=subprocess.PIPE) as process: #  generate a subprocess to run Dumpcap and capture its output
-        try:
-            flows = read_stream(process.stdout, collect_flows=True, live_updates=True) # Read packets from the Dumpcap output stream and process them
+    # Shared data between the main thread and the snapshot thread
+    history = []
+    errors = []
+    stop_event = threading.Event()
 
-            if process.wait() != 0: # Wait for the Dumpcap process to finish and check its exit code
-                raise RuntimeError("Dumpcap failed")
+    # Create a thread to collect connection snapshots
+    snapshot_thread = threading.Thread(
+        target=record_snapshots,
+        args=(stop_event, history, errors),
+        name="SnapshotWorker"
+    )
 
-        finally:
-            # Stop Dumpcap if reading is interrupted
-            if process.poll() is None: # Check if the Dumpcap process is still running
-                process.terminate()
-                process.wait()
+    # Start collecting snapshots in the background
+    snapshot_thread.start()
+
+    try:
+        # Read PCAP bytes from the Dumpcap process
+        with subprocess.Popen(command, stdout=subprocess.PIPE) as process: #  generate a subprocess to run Dumpcap and capture its output
+            try:
+                flows = read_stream(process.stdout, collect_flows=True, live_updates=True) # Read packets from the Dumpcap output stream and process them
+
+                if process.wait() != 0: # Wait for the Dumpcap process to finish and check its exit code
+                    raise RuntimeError("Dumpcap failed")
+
+            finally:
+                # Stop Dumpcap if reading is interrupted
+                if process.poll() is None: # Check if the Dumpcap process is still running
+                    process.terminate()
+                    process.wait()
+
+    finally:
+        # Signal the snapshot thread to stop
+        stop_event.set()
+
+        # Wait for the snapshot thread to finish
+        snapshot_thread.join()
+
+    # Display snapshot collection information
+    print("Snapshots collected:", len(history))
+
+    if errors:
+        print("Snapshot worker error:", errors[0])
 
     show_summary(flows) # Display the final flow summary after capture ends
 
