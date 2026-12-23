@@ -1,6 +1,7 @@
 import socket
 import subprocess
 import threading
+from datetime import datetime
 from pcap_stream import iter_pcap
 from packet_parser import parse_packet
 from connection_inspector import make_snapshot
@@ -61,6 +62,9 @@ def read_stream(stream, collect_flows, live_updates=False): # used to read packe
         if parsed is None:
             continue
 
+        # Remove the timestamp from the packet display
+        parsed.pop("timestamp", None)
+
         print("Packet:", packet_count, parsed, flush=True)
 
         if collect_flows:
@@ -70,7 +74,13 @@ def read_stream(stream, collect_flows, live_updates=False): # used to read packe
             # Display updated flow statistics during live capture
             if live_updates and key is not None:
                 print("Flow:", key)
-                print("Statistics:", flows[key], flush=True)
+
+                # Convert timestamps to readable local date and time
+                stats = flows[key].copy()
+                stats["first_seen"] = str(datetime.fromtimestamp(stats["first_seen"]))
+                stats["last_seen"] = str(datetime.fromtimestamp(stats["last_seen"]))
+
+                print("Statistics:", stats, flush=True)
 
     print("Total packets:", packet_count)
     return flows
