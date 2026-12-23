@@ -17,7 +17,7 @@ CAPTURE_SECONDS = 30
 CAPTURE_FILTER = "" # בy default, capture all packets without any filter
 
 
-def add_flow(flows, packet): # understand the flow of packets based on source and destination IPs, ports, and protocol
+def add_flow(flows, packet, timestamp): # understand the flow of packets based on source and destination IPs, ports, and protocol
     if packet["source_port"] is None:
         return None
 
@@ -37,6 +37,12 @@ def add_flow(flows, packet): # understand the flow of packets based on source an
 
     if key not in flows: # Initialize the flow if it doesn't exist
         flows[key] = {"packets": 0, "bytes": 0}
+
+        # Store the capture timestamp of the first packet in the flow
+        flows[key]["first_seen"] = timestamp
+
+    # Update the capture timestamp of the latest packet in the flow
+    flows[key]["last_seen"] = timestamp
 
     flows[key]["packets"] += 1
     flows[key]["bytes"] += packet["total_length"]
@@ -58,7 +64,8 @@ def read_stream(stream, collect_flows, live_updates=False): # used to read packe
         print("Packet:", packet_count, parsed, flush=True)
 
         if collect_flows:
-            key = add_flow(flows, parsed)
+            # Pass the original packet capture timestamp from the PCAP record
+            key = add_flow(flows, parsed, packet["timestamp"])
 
             # Display updated flow statistics during live capture
             if live_updates and key is not None:
